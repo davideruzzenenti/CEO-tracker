@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CEO Tracker — VectorLab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; padding: 0; background-color: #0C1030; min-height: 100%; }
+  #root { min-height: 100vh; }
+  * { box-sizing: border-box; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="vendor/react.production.min.js"></script>
+<script src="vendor/react-dom.production.min.js"></script>
+<script src="vendor/babel.min.js"></script>
+
+<script src="src/theme.js"></script>
+<script src="src/logic.js"></script>
+<script src="src/data.js"></script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect } = React;
+const { THEME, DATA, LOGIC } = window.CEO;
+const { C, AREA_COLOR, DISP, SANS, MONO } = THEME;
+const { AREE, ISO_AREA, MANUAL_INDICATORS, ISO_STATES } = DATA;
+
+// ============================================================
+// STILI CONDIVISI
+// ============================================================
+const S = {
+  page: {
+    fontFamily: SANS,
+    backgroundColor: C.bg,
+    color: C.ink,
+    minHeight: "100vh",
+    padding: "20px 16px 60px",
+  },
+  inner: { maxWidth: 560, margin: "0 auto" },
+  header: {
+    display: "flex", justifyContent: "space-between", alignItems: "flex-start",
+    borderBottom: `1px solid ${C.line}`, paddingBottom: 14, marginBottom: 16,
+  },
+  kicker: { fontFamily: DISP, fontSize: 13, letterSpacing: 1.5, color: C.sub },
+  date: { fontSize: 16, color: C.ink, textTransform: "capitalize", marginTop: 4 },
+  badge: { textAlign: "right" },
+  badgeLabel: { fontSize: 10, color: C.sub, fontFamily: MONO },
+  badgeValue: { fontSize: 13, fontWeight: "bold", fontFamily: MONO },
+  tabs: { display: "flex", gap: 4, marginBottom: 16, borderBottom: `1px solid ${C.line}` },
+  tab: {
+    background: "transparent", border: "none", color: C.sub, padding: "9px 14px",
+    fontSize: 13, borderBottom: "2px solid transparent", marginBottom: -1, fontFamily: SANS,
+    fontWeight: 600, cursor: "pointer",
+  },
+  tabActive: { color: C.ink, borderBottom: `2px solid ${C.blue}` },
+  card: { background: C.panel, border: `1px solid ${C.line}`, borderRadius: 8, padding: "14px 16px", marginBottom: 12 },
+  cardTitle: { fontSize: 15, fontWeight: 700, color: C.ink },
+  cardSub: { fontSize: 12.5, color: C.sub, marginTop: 2 },
+  textInput: {
+    width: "100%", background: C.chip, border: `1px solid ${C.line}`, borderRadius: 6,
+    color: C.ink, fontFamily: SANS, fontSize: 13, padding: "8px 10px", marginTop: 6,
+  },
+  btn: {
+    background: C.chip, border: `1px solid ${C.line}`, color: C.ink, borderRadius: 6,
+    padding: "7px 12px", fontSize: 12.5, fontFamily: SANS, cursor: "pointer",
+  },
+  btnPrimary: { background: C.blue, border: `1px solid ${C.blue}`, color: "#fff", fontWeight: 700 },
+  btnGhost: { background: "transparent", border: `1px solid ${C.line}`, color: C.sub },
+  small: { fontSize: 11.5, color: C.sub, fontFamily: MONO },
+};
+
+function fmtPct(n) { return n === null || n === undefined ? "n/d" : `${n}%`; }
+
+// ============================================================
+// LIVELLO 1 — LOG DECISIONALE
+// ============================================================
+const CHOICES = [
+  { type: "decided", label: "HO DECISO", color: C.blue },
+  { type: "delegated", label: "HO DELEGATO", color: C.green },
+  { type: "executed", label: "HO ESEGUITO IO", color: C.red },
+  { type: "none", label: "NON HO CONCLUSO NULLA", color: C.gold },
+];
+
+function choiceMeta(type) {
+  return CHOICES.find((c) => c.type === type) || CHOICES[3];
+}
+
+function DecisionLogForm({ area, todayStr, existing, onSave, onCancel }) {
+  const [type, setType] = useState(existing ? existing.type : null);
+  const [text, setText] = useState(existing ? existing.text : "");
+  const [delegateTo, setDelegateTo] = useState(existing ? existing.delegateTo || "" : "");
+  const [verifyBy, setVerifyBy] = useState(existing ? existing.verifyBy || "" : "");
+
+  function pickType(t) {
+    setType(t);
+    if ((t === "decided" || t === "delegated") && !verifyBy) {
+      setVerifyBy(LOGIC.addDaysISO(todayStr, 7));
+    }
+  }
+
+  const canSave = !!type && text.trim().length > 0 && (type !== "delegated" || delegateTo.trim().length > 0);
+
+  function save() {
+    onSave({
+      id: existing ? existing.id : LOGIC.uid(),
+      date: todayStr,
+      areaId: area.id,
+      type,
+      text: text.trim(),
+      delegateTo: type === "delegated" ? delegateTo.trim() : undefined,
+      verifyBy: type === "decided" || type === "delegated" ? verifyBy : undefined,
+      verified: existing ? existing.verified : null,
+      verifiedAt: existing ? existing.verifiedAt : undefined,
+    });
+  }
+
+  return (
+    <div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+        {CHOICES.map((c) => (
+          <button
+            key={c.type}
+            onClick={() => pickType(c.type)}
+            style={{
+              ...S.btn,
+              borderColor: type === c.type ? c.color : C.line,
+              background: type === c.type ? c.color : C.chip,
+              color: type === c.type ? "#0C1030" : C.ink,
+              fontWeight: type === c.type ? 800 : 500,
+            }}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+
+      <input
+        style={S.textInput}
+        placeholder="Una riga: cosa hai deciso / delegato / eseguito / perché nulla..."
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+
+      {type === "delegated" && (
+        <input
+          style={S.textInput}
+          placeholder="A chi?"
+          value={delegateTo}
+          onChange={(e) => setDelegateTo(e.target.value)}
+        />
+      )}
+
+      {(type === "decided" || type === "delegated") && (
+        <div style={{ marginTop: 8 }}>
+          <span style={S.small}>Verifica entro:</span>{" "}
+          <input
+            type="date"
+            value={verifyBy}
+            onChange={(e) => setVerifyBy(e.target.value)}
+            style={{ ...S.textInput, width: "auto", display: "inline-block", marginTop: 0 }}
+          />
+        </div>
+      )}
+
+      <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
+        <button style={{ ...S.btn, ...S.btnPrimary, opacity: canSave ? 1 : 0.5 }} disabled={!canSave} onClick={save}>
+          Salva
+        </button>
+        {existing && (
+          <button style={{ ...S.btn, ...S.btnGhost }} onClick={onCancel}>
+            Chiudi
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LoggedSummary({ entry, onEdit }) {
+  const meta = choiceMeta(entry.type);
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 800, color: meta.color, fontFamily: MONO }}>{meta.label}</span>
+        {entry.verified !== null && (
+          <span style={{ ...S.small, color: entry.verified === "yes" ? C.green : entry.verified === "no" ? C.red : C.gold }}>
+            verificata: {entry.verified === "yes" ? "sì" : entry.verified === "no" ? "no" : "parziale"}
+          </span>
+        )}
+      </div>
+      <div style={{ marginTop: 6, fontSize: 14 }}>{entry.text}</div>
+      {entry.delegateTo && <div style={S.small}>a: {entry.delegateTo}</div>}
+      {entry.verifyBy && <div style={S.small}>verifica entro: {entry.verifyBy}</div>}
+      <button style={{ ...S.btn, ...S.btnGhost, marginTop: 8 }} onClick={onEdit}>
+        Modifica
+      </button>
+    </div>
+  );
+}
+
+function FocusBlock({ area, todayStr, entry, onSave, label, defaultOpen }) {
+  const [open, setOpen] = useState(!!defaultOpen);
+  const [editing, setEditing] = useState(!entry);
+  const showForm = editing || !entry;
+  return (
+    <div style={{ ...S.card, borderLeft: `4px solid ${AREA_COLOR[area.id] || C.blue}` }}>
+      <div
+        style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", cursor: "pointer" }}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <div>
+          {label && <div style={{ ...S.cardSub, fontFamily: MONO, letterSpacing: 1 }}>{label}</div>}
+          <div style={S.cardTitle}>{area.name}</div>
+        </div>
+        <div style={{ ...S.small, textAlign: "right" }}>
+          <div>{entry ? choiceMeta(entry.type).label : "nessun log oggi"}</div>
+          <div>{open ? "▲" : "▼"}</div>
+        </div>
+      </div>
+      {open && (showForm ? (
+        <DecisionLogForm
+          area={area}
+          todayStr={todayStr}
+          existing={entry}
+          onSave={(e) => {
+            onSave(e);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <LoggedSummary entry={entry} onEdit={() => setEditing(true)} />
+      ))}
+    </div>
+  );
+}
+
+// ============================================================
+// LIVELLO 2 — CODA VERIFICHE
+// ============================================================
+function areaName(areaId) {
+  if (areaId === "iso") return ISO_AREA.name;
+  const a = AREE.find((x) => x.id === areaId);
+  return a ? a.name : areaId;
+}
+
+function VerificationQueue({ items, onResolve }) {
+  if (items.length === 0) return null;
+  return (
+    <div style={{ ...S.card, background: C.redBg, border: `1px solid ${C.red}` }}>
+      <div style={{ ...S.cardTitle, color: C.red, fontFamily: DISP, fontSize: 14 }}>
+        VERIFICHE SCADUTE ({items.length})
+      </div>
+      {items.map((e) => (
+        <div key={e.id} style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${C.line}` }}>
+          <div style={{ fontSize: 13 }}>
+            Il {LOGIC.fmtDateIt(e.date)} hai {e.type === "decided" ? "deciso" : "delegato"}{" "}
+            <strong>“{e.text}”</strong>
+            {e.delegateTo ? ` (a ${e.delegateTo})` : ""} — è successo?
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <button style={{ ...S.btn, background: C.green, borderColor: C.green, color: "#0C1030", fontWeight: 700 }} onClick={() => onResolve(e.id, "yes")}>Sì</button>
+            <button style={{ ...S.btn, background: C.red, borderColor: C.red, color: "#fff", fontWeight: 700 }} onClick={() => onResolve(e.id, "no")}>No</button>
+            <button style={{ ...S.btn, background: C.gold, borderColor: C.gold, color: "#0C1030", fontWeight: 700 }} onClick={() => onResolve(e.id, "partial")}>Parziale</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ============================================================
+// CONTATORE PRICING (evento indipendente, non parte del log giornaliero)
+// ============================================================
+function PricingCounter({ pricingEvents, sinceStr, onAdd }) {
+  const r = LOGIC.computePricingRatio(pricingEvents, sinceStr);
+  return (
+    <div style={{ ...S.card, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+      <div>
+        <div style={{ ...S.cardSub, fontFamily: MONO }}>PRICING — QUESTO PERIODO</div>
+        <div style={{ fontSize: 14, marginTop: 2 }}>
+          {r.autonomia} autonomia / {r.fratello} fratello {r.total > 0 && <span style={S.small}>({fmtPct(r.pct)})</span>}
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button style={{ ...S.btn, borderColor: C.gold, color: C.gold }} onClick={() => onAdd("autonomia")}>+ Autonomia</button>
+        <button style={{ ...S.btn, borderColor: C.sub, color: C.sub }} onClick={() => onAdd("fratello")}>+ Fratello</button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// CHECKPOINT — 21 GIORNI
+// ============================================================
+function CheckpointView({ state, todayStr, onClose }) {
+  const info = LOGIC.checkpointInfo(state.startDate, state.checkpoints, todayStr);
+  const mix = LOGIC.computeDecisionMix(state.log, info.baseDate);
+  const pricing = LOGIC.computePricingRatio(state.pricingEvents, info.baseDate);
+  const verif = LOGIC.computeVerificationRate(state.log, info.baseDate, todayStr);
+
+  const lastManual = state.checkpoints.length ? state.checkpoints[state.checkpoints.length - 1].manual : null;
+  const [manual, setManual] = useState(
+    lastManual || {
+      dashReport: false, bdPipeline: false, prodDoc: false, isoStato: "non_iniziato",
+      notes: { dashReport: "", bdPipeline: "", prodDoc: "", iso: "" },
+    }
+  );
+
+  function setBool(id, v) { setManual((m) => ({ ...m, [id]: v })); }
+  function setNote(id, v) { setManual((m) => ({ ...m, notes: { ...m.notes, [id]: v } })); }
+
+  function chiudi() {
+    onClose({ date: todayStr, manual, autoSnapshot: { mix, pricing, verif } });
+  }
+
+  return (
+    <div>
+      <div style={{ ...S.card, background: info.daysLeft <= 0 ? C.redBg : C.panel, border: `1px solid ${info.daysLeft <= 0 ? C.red : C.line}` }}>
+        {info.daysLeft <= 0
+          ? `Checkpoint disponibile da oggi (scaduto il ${LOGIC.fmtDateIt(info.dueDate)})`
+          : `Prossimo checkpoint tra ${info.daysLeft} giorni — ${LOGIC.fmtDateIt(info.dueDate)}`}
+      </div>
+
+      <div style={S.card}>
+        <div style={{ ...S.cardTitle, fontFamily: DISP, fontSize: 14 }}>AUTOMATICI — DAL LOG (sola lettura)</div>
+
+        <div style={{ marginTop: 12 }}>
+          <div style={S.cardSub}>1. Mix decisionale ({mix.total} voci nel periodo)</div>
+          <div style={{ fontSize: 13, marginTop: 4 }}>
+            {CHOICES.map((c) => (
+              <span key={c.type} style={{ marginRight: 14 }}>
+                <span style={{ color: c.color, fontWeight: 700 }}>{fmtPct(mix.pct[c.type])}</span>{" "}
+                <span style={S.small}>{c.label.toLowerCase()}</span>
+              </span>
+            ))}
+          </div>
+          {mix.total > 0 && mix.pct.executed >= 50 && (
+            <div style={{ color: C.red, fontSize: 12.5, marginTop: 6 }}>
+              ⚠ oltre metà delle voci è "eseguito io" — pattern da freelance ancora dominante.
+            </div>
+          )}
+        </div>
+
+        <div style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
+          <div style={S.cardSub}>2. Pricing — chiusi in autonomia vs passati dal fratello</div>
+          <div style={{ fontSize: 13, marginTop: 4 }}>
+            {pricing.autonomia} / {pricing.fratello} — autonomia {fmtPct(pricing.pct)}
+          </div>
+        </div>
+
+        <div style={{ marginTop: 14, borderTop: `1px solid ${C.line}`, paddingTop: 12 }}>
+          <div style={S.cardSub}>3. Verifiche — decise/delegate nel periodo</div>
+          <div style={{ fontSize: 13, marginTop: 4 }}>
+            {verif.resolved}/{verif.totalDue} risolte ({verif.yes} sì, {verif.no} no, {verif.partial} parziale)
+            {verif.overdueUnresolved > 0 && <span style={{ color: C.red }}> — {verif.overdueUnresolved} ancora scadute</span>}
+          </div>
+        </div>
+      </div>
+
+      <div style={S.card}>
+        <div style={{ ...S.cardTitle, fontFamily: DISP, fontSize: 14 }}>MANUALI</div>
+
+        {MANUAL_INDICATORS.map((ind) => (
+          <div key={ind.id} style={{ marginTop: 12 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <input type="checkbox" checked={!!manual[ind.id]} onChange={(e) => setBool(ind.id, e.target.checked)} />
+              {ind.label}
+            </label>
+            <input
+              style={S.textInput}
+              placeholder="Nota / numero reale..."
+              value={manual.notes[ind.id] || ""}
+              onChange={(e) => setNote(ind.id, e.target.value)}
+            />
+          </div>
+        ))}
+
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 13, marginBottom: 4 }}>Stato reale progetto ISO</div>
+          <select
+            value={manual.isoStato}
+            onChange={(e) => setBool("isoStato", e.target.value)}
+            style={S.textInput}
+          >
+            {ISO_STATES.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </select>
+          <input
+            style={S.textInput}
+            placeholder="Nota ISO..."
+            value={manual.notes.iso || ""}
+            onChange={(e) => setNote("iso", e.target.value)}
+          />
+        </div>
+
+        <button style={{ ...S.btn, ...S.btnPrimary, marginTop: 16 }} onClick={chiudi}>
+          Chiudi checkpoint di oggi
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// STORICO
+// ============================================================
+function HistoryView({ state }) {
+  const list = [...state.checkpoints].reverse();
+  if (list.length === 0) return <div style={{ ...S.card, textAlign: "center", color: C.sub }}>Nessun checkpoint salvato ancora.</div>;
+  return (
+    <div>
+      {list.map((cp, i) => (
+        <div key={i} style={S.card}>
+          <div style={{ ...S.cardTitle, fontSize: 13 }}>{LOGIC.fmtDateIt(cp.date)}</div>
+          <div style={{ fontSize: 12.5, marginTop: 8, color: C.sub }}>
+            Mix: {CHOICES.map((c) => `${c.label.toLowerCase()} ${fmtPct(cp.autoSnapshot.mix.pct[c.type])}`).join(" · ")}
+          </div>
+          <div style={{ fontSize: 12.5, marginTop: 4, color: C.sub }}>
+            Pricing: {cp.autoSnapshot.pricing.autonomia}/{cp.autoSnapshot.pricing.fratello} (autonomia {fmtPct(cp.autoSnapshot.pricing.pct)})
+          </div>
+          <div style={{ fontSize: 12.5, marginTop: 4, color: C.sub }}>
+            Verifiche: {cp.autoSnapshot.verif.resolved}/{cp.autoSnapshot.verif.totalDue} risolte
+          </div>
+          <div style={{ fontSize: 12.5, marginTop: 4, color: C.sub }}>
+            Dash: {cp.manual.dashReport ? "attivo" : "non attivo"} · BD pipeline: {cp.manual.bdPipeline ? "sì" : "no"} · Doc prodotto: {cp.manual.prodDoc ? "sì" : "no"} · ISO: {cp.manual.isoStato.replace("_", " ")}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ============================================================
+// SETTIMANA — controllo veloce sugli ultimi 7 giorni
+// ============================================================
+function WeekView({ state, todayStr }) {
+  const days = [];
+  for (let i = 6; i >= 0; i--) days.push(LOGIC.addDaysISO(todayStr, -i));
+  const mix = LOGIC.computeDecisionMix(state.log, days[0]);
+  const touched = AREE.filter((a) => days.some((d) => state.log.some((e) => e.date === d && e.areaId === a.id))).length;
+
+  return (
+    <div>
+      <div style={S.card}>
+        <div style={{ ...S.cardTitle, fontFamily: DISP, fontSize: 14 }}>ULTIMI 7 GIORNI</div>
+        <div style={{ ...S.cardSub, marginBottom: 10 }}>Aree toccate: {touched}/{AREE.length}</div>
+        {AREE.map((area) => (
+          <div key={area.id} style={{ marginTop: 10 }}>
+            <div style={{ fontSize: 13, marginBottom: 4 }}>{area.name}</div>
+            <div style={{ display: "flex", gap: 4 }}>
+              {days.map((d) => {
+                const e = state.log.find((x) => x.date === d && x.areaId === area.id);
+                const meta = e ? choiceMeta(e.type) : null;
+                return (
+                  <div
+                    key={d}
+                    title={`${d}${e ? " - " + meta.label : " - nessun log"}`}
+                    style={{
+                      width: 24, height: 24, borderRadius: 4,
+                      background: e ? meta.color : C.chip,
+                      border: `1px solid ${C.line}`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={S.card}>
+        <div style={S.cardSub}>Mix decisionale (7 giorni, {mix.total} voci)</div>
+        <div style={{ fontSize: 13, marginTop: 6 }}>
+          {CHOICES.map((c) => (
+            <span key={c.type} style={{ marginRight: 14 }}>
+              <span style={{ color: c.color, fontWeight: 700 }}>{fmtPct(mix.pct[c.type])}</span>{" "}
+              <span style={S.small}>{c.label.toLowerCase()}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// APP
+// ============================================================
+function useHistory(initial) {
+  const [record, setRecord] = useState(() => ({
+    past: [],
+    present: typeof initial === "function" ? initial() : initial,
+    future: [],
+  }));
+
+  function mutate(updater) {
+    setRecord((r) => {
+      const next = typeof updater === "function" ? updater(r.present) : updater;
+      return { past: [...r.past.slice(-49), r.present], present: next, future: [] };
+    });
+  }
+  function undo() {
+    setRecord((r) => {
+      if (r.past.length === 0) return r;
+      const previous = r.past[r.past.length - 1];
+      return { past: r.past.slice(0, -1), present: previous, future: [r.present, ...r.future] };
+    });
+  }
+  function redo() {
+    setRecord((r) => {
+      if (r.future.length === 0) return r;
+      const [next, ...rest] = r.future;
+      return { past: [...r.past, r.present], present: next, future: rest };
+    });
+  }
+
+  return [record.present, mutate, undo, redo, record.past.length > 0, record.future.length > 0];
+}
+
+function upsertLog(state, entry) {
+  const idx = state.log.findIndex((e) => e.id === entry.id);
+  const log = idx === -1 ? [...state.log, entry] : state.log.map((e, i) => (i === idx ? entry : e));
+  return { ...state, log };
+}
+
+// ============================================================
+// BACKUP / RESET — unico posto dove i dati lasciano localStorage
+// ============================================================
+function exportBackup(state) {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ceo_tracker_backup_${LOGIC.todayISO()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function handleImportFile(e, onImported) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (!parsed.log || !parsed.checkpoints || !parsed.pricingEvents) throw new Error("formato non valido");
+      onImported(parsed);
+    } catch (err) {
+      window.alert("File di backup non valido.");
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = "";
+}
+
+function App() {
+  const [state, mutate, undo, redo, canUndo, canRedo] = useHistory(DATA.loadState);
+  const [tab, setTab] = useState("oggi");
+
+  useEffect(() => { DATA.saveState(state); }, [state]);
+
+  const todayStr = LOGIC.todayISO();
+  const dow = new Date().getDay();
+  const suggestedAreaId = (AREE.find((a) => a.rotationDay === dow) || {}).id;
+  const isFriday = dow === 5;
+  const overdue = LOGIC.getOverdueVerifications(state.log, todayStr);
+  const info = LOGIC.checkpointInfo(state.startDate, state.checkpoints, todayStr);
+
+  function saveLogEntry(entry) {
+    mutate((s) => upsertLog(s, entry));
+  }
+  function resolveVerification(id, verdict) {
+    mutate((s) => ({
+      ...s,
+      log: s.log.map((e) => (e.id === id ? { ...e, verified: verdict, verifiedAt: todayStr } : e)),
+    }));
+  }
+  function addPricingEvent(outcome) {
+    mutate((s) => ({ ...s, pricingEvents: [...s.pricingEvents, { id: LOGIC.uid(), date: todayStr, outcome }] }));
+  }
+  function closeCheckpoint(cp) {
+    mutate((s) => ({ ...s, checkpoints: [...s.checkpoints, cp] }));
+  }
+  function importBackup(parsed) {
+    mutate(() => Object.assign(DATA.defaultState(), parsed));
+  }
+  function resetAll() {
+    if (!window.confirm("Cancellare TUTTI i dati (log, verifiche, pricing, checkpoint)? Non recuperabile con Annulla dopo un ricaricamento della pagina.")) return;
+    mutate(() => DATA.defaultState());
+  }
+
+  const orderedAreas = suggestedAreaId
+    ? [AREE.find((a) => a.id === suggestedAreaId), ...AREE.filter((a) => a.id !== suggestedAreaId)]
+    : AREE;
+  const isoEntry = state.log.find((e) => e.date === todayStr && e.areaId === "iso");
+
+  return (
+    <div style={S.page}>
+      <div style={S.inner}>
+        <div style={S.header}>
+          <div>
+            <div style={S.kicker}>VECTORLAB — CEO TRACKER</div>
+            <div style={S.date}>
+              {new Date().toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}
+            </div>
+          </div>
+          <div style={S.badge}>
+            <div style={S.badgeLabel}>CHECKPOINT</div>
+            <div style={{ ...S.badgeValue, color: info.daysLeft <= 0 ? C.red : C.ink }}>
+              {info.daysLeft <= 0 ? "SCADUTO" : `tra ${info.daysLeft}g`}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+          <button style={{ ...S.btn, ...S.btnGhost, opacity: canUndo ? 1 : 0.4 }} disabled={!canUndo} onClick={undo}>↶ Annulla</button>
+          <button style={{ ...S.btn, ...S.btnGhost, opacity: canRedo ? 1 : 0.4 }} disabled={!canRedo} onClick={redo}>↷ Ripeti</button>
+          <button style={{ ...S.btn, ...S.btnGhost }} onClick={() => exportBackup(state)}>⬇ Esporta backup</button>
+          <label style={{ ...S.btn, ...S.btnGhost, display: "inline-block" }}>
+            ⬆ Importa backup
+            <input
+              type="file"
+              accept="application/json"
+              style={{ display: "none" }}
+              onChange={(e) => handleImportFile(e, importBackup)}
+            />
+          </label>
+          <button style={{ ...S.btn, borderColor: C.red, color: C.red }} onClick={resetAll}>⨯ Reset dati</button>
+        </div>
+
+        <div style={S.tabs}>
+          <button style={{ ...S.tab, ...(tab === "oggi" ? S.tabActive : {}) }} onClick={() => setTab("oggi")}>Oggi</button>
+          <button style={{ ...S.tab, ...(tab === "settimana" ? S.tabActive : {}) }} onClick={() => setTab("settimana")}>Settimana</button>
+          <button style={{ ...S.tab, ...(tab === "checkpoint" ? S.tabActive : {}) }} onClick={() => setTab("checkpoint")}>Checkpoint</button>
+          <button style={{ ...S.tab, ...(tab === "storico" ? S.tabActive : {}) }} onClick={() => setTab("storico")}>Storico</button>
+        </div>
+
+        {tab === "oggi" && (
+          <div>
+            <PricingCounter pricingEvents={state.pricingEvents} sinceStr={info.baseDate} onAdd={addPricingEvent} />
+            <VerificationQueue items={overdue} onResolve={resolveVerification} />
+
+            {!suggestedAreaId && (
+              <div style={S.card}>
+                <div style={S.cardTitle}>Weekend — nessuna area suggerita</div>
+                <div style={S.cardSub}>Apri tu quella che vuoi, o usa lo spazio per le verifiche scadute.</div>
+              </div>
+            )}
+
+            {orderedAreas.map((area) => (
+              <FocusBlock
+                key={area.id}
+                area={area}
+                todayStr={todayStr}
+                entry={state.log.find((e) => e.date === todayStr && e.areaId === area.id)}
+                onSave={saveLogEntry}
+                label={area.id === suggestedAreaId ? "SUGGERITA OGGI — 5:40–7:00" : null}
+                defaultOpen={area.id === suggestedAreaId}
+              />
+            ))}
+
+            {isFriday && (
+              <FocusBlock area={ISO_AREA} todayStr={todayStr} entry={isoEntry} onSave={saveLogEntry} label={`SLOT ISO — ${ISO_AREA.time}`} defaultOpen={true} />
+            )}
+          </div>
+        )}
+
+        {tab === "settimana" && <WeekView state={state} todayStr={todayStr} />}
+        {tab === "checkpoint" && <CheckpointView state={state} todayStr={todayStr} onClose={closeCheckpoint} />}
+        {tab === "storico" && <HistoryView state={state} />}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
